@@ -3,6 +3,11 @@
 ## 1. 文档目的
 本文件只描述当前仓库的工程依赖、推荐环境、构建入口、产物位置与常见问题，方便后续开发者或 AI 直接定位“怎么把项目编译出来”。
 
+如果目标是复现 `ReBarDxe -> NvStrapsReBar.ffs` 的完整构建/打包流程，尤其是要在**其它电脑**上重新配置变量、定位 MSVC/NASM 目录、分步排障，应优先查看：
+- `doc-build-rebardxe.md`
+
+该文档是 `ReBarDxe` 构建与打包的详细复现指南；本文只保留工程级总览。
+
 ## 2. 项目产物
 本项目有两个主要构建产物：
 - `NvStrapsReBar.ffs`：给主板 UEFI 镜像集成的 DXE 驱动
@@ -31,7 +36,9 @@
 `ReBarDxe/` 不是独立裸编译目录，而是依赖 **EDK2 build system**：
 - `ReBarDxe/ReBar.dsc`：EDK2 平台描述
 - `ReBarDxe/ReBarDxe.inf`：EDK2 模块描述
-- `ReBarDxe/buildffs.py`：调用 `build`、`GenSec`、`GenFfs`，并额外设置 PE 的 `NX_COMPAT`
+- `ReBarDxe/buildffs.py`：总体流程脚本，串联“构建 + 打包”
+- `ReBarDxe/build_rebardxe.py`：构建步骤脚本，负责调用 EDK2 `build`
+- `ReBarDxe/package_rebardxe.py`：打包步骤脚本，负责补 `NX_COMPAT` 并封装 `PE32 + UI + DXE_DEPEX`
 
 因此要成功生成 `NvStrapsReBar.ffs`，系统里必须能直接调用：
 - `build`
@@ -60,8 +67,8 @@
 - `%UserProfile%\edk2\NvStrapsReBar\`
 
 推荐这样放置的原因：
-- `ReBarDxe/buildffs.py` 默认会从 `ReBarDxe/` 回退到 `../..` 目录，再调用：`build --platform=NvStrapsReBar/ReBarDxe/ReBar.dsc`
-- 也就是说脚本默认假设当前仓库就是 `edk2` 的直接子目录
+- `ReBarDxe` 下的构建脚本会根据脚本自身位置推导 `EDK2_ROOT`
+- `ReBarDxe/ReBar.dsc` 的平台路径仍然假设当前仓库是 `edk2` 根目录下的 `NvStrapsReBar/`
 
 如果只构建 `ReBarState`，理论上只要 `ReBarState/` 与 `../ReBarDxe/` 相对关系不变即可；但为了统一维护方式，仍建议整个仓库直接放到 `edk2` 根下。
 
@@ -105,15 +112,18 @@
 在 **x86 Native Tools Command Prompt for VS 2022** 中执行：
 1. 进入 `edk2` 根目录
 2. 如果环境没初始化，执行 `edksetup.bat`
-3. 进入 `NvStrapsReBar\ReBarDxe`
-4. 执行 `python buildffs.py`
+3. 设置 `VS2019_PREFIX`、`NASM_PREFIX`、`TARGET`、`TARGET_ARCH`、`TOOL_CHAIN_TAG`
+4. 执行 `py -3 NvStrapsReBar\ReBarDxe\buildffs.py RELEASE`
 
 构建过程会做这些事：
-- 调用 EDK2 `build` 编译 `ReBarDxe/ReBar.dsc`
+- 调用 `build_rebardxe.py` 执行 EDK2 `build`
 - 找到生成的 `NvStrapsReBar.efi`
-- 用 `pefile` 设置 `NX_COMPAT`
+- 用 `package_rebardxe.py` 设置 `NX_COMPAT`
 - 调用 `GenSec` 和 `GenFfs`
+- 把 `PE32 + UI + DXE_DEPEX` 一起封进 FFS
 - 最终生成 `NvStrapsReBar.ffs`
+
+更详细的跨机器复现说明见：`doc-build-rebardxe.md`
 
 默认产物位置：
 - `%UserProfile%\edk2\Build\NvStrapsReBar\RELEASE_*\X64\NvStrapsReBar.efi`
@@ -154,7 +164,7 @@
 - 是否使用支持 C++23 modules 的 MSVC / Clang
 - VS 的 C++ 工具链和 Windows SDK 是否完整安装
 
-### 11.4 仓库路径不对导致 `buildffs.py` 找不到平台文件
+### 11.4 仓库路径不对导致 `buildffs.py` / `build_rebardxe.py` 找不到平台文件
 优先检查仓库是否位于 `edk2` 根目录下的 `NvStrapsReBar/`。
 
 ## 12. 维护建议

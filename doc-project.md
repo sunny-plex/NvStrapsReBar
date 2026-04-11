@@ -52,7 +52,7 @@
 ### 根目录
 - `LICENSE`：MIT 许可证。
 - `README.md`：面向用户的使用说明、平台限制、刷入/启用 ReBAR 的操作步骤。
-- `doc-build-rebardxe.md`：当前已验证环境下，从 `ReBarDxe` 源码生成 `NvStrapsReBar.ffs` 的可复现命令文档。
+- `doc-build-rebardxe.md`：`ReBarDxe -> NvStrapsReBar.ffs` 的详细复现文档，覆盖跨机器需要确认的关键变量、目录位置、脚本入口与排障要点。
 - `compile_commands.template.json`：给 clangd/IDE 用的编译数据库模板，覆盖 `ReBarDxe` 主要源文件，不是正式构建入口。
 - `rebar.png`：项目相关示意/截图资源，主要供 README 或发布展示使用。
 - `doc-project.md`：当前文档，面向 AI/开发者的代码导航索引。
@@ -60,7 +60,9 @@
 ### ReBarDxe/：UEFI DXE 驱动主体
 - `ReBarDxe/ReBarDxe.inf`：EDK2 模块清单；声明 DXE driver、入口 `rebarInit`、依赖协议、源文件和编译选项。
 - `ReBarDxe/ReBar.dsc`：EDK2 平台构建描述；挂载 `ReBarDxe.inf` 并绑定所需基础库。
-- `ReBarDxe/buildffs.py`：自动调用 `build`、修正 PE `NX_COMPAT` 标志，并用 `GenSec/GenFfs` 生成 `NvStrapsReBar.ffs`。
+- `ReBarDxe/buildffs.py`：总体流程脚本，顺序调用 `build_rebardxe.py` 和 `package_rebardxe.py`，用于一键生成最终 `NvStrapsReBar.ffs`。
+- `ReBarDxe/build_rebardxe.py`：构建步骤脚本。负责按 `TARGET/TARGET_ARCH/TOOL_CHAIN_TAG` 调用 EDK2 `build`，必要时还可同步 `Conf/target.txt`。
+- `ReBarDxe/package_rebardxe.py`：打包步骤脚本。负责从 `ReBar.dsc` / `ReBarDxe.inf` 读取 `OUTPUT_DIRECTORY`、`BASE_NAME`、`FILE_GUID`，给 `EFI` 补 `NX_COMPAT`，并把 `PE32 + UI + DXE_DEPEX` 封装成最终 `FFS`。
 - `ReBarDxe/ReBar.c`：DXE 主控文件。负责入口初始化、读取配置、设置状态、检测 CMOS clear、挂接 PCI 枚举相关流程，并对每个设备调用 `NvStraps_EnumDevice` / `NvStraps_CheckDevice` / `NvStraps_Setup`；当前还包含 `HostBridgeResourceAllocation->PreprocessController` 多实例 hook，以及 `GPU_ONLY` 模式下的 `RootBridgeIo->Pci.Read` 定向虚拟化 hook/notify。
 - `ReBarDxe/SetupNvStraps.c`：GPU 处理核心。负责识别目标 NVIDIA/Turing GPU、决定是否需要 straps 改写、根据配置计算 BAR 选择、读写 NVIDIA vendor-specific 寄存器、确认生效并可联动主板侧 BAR 大小策略。
 - `ReBarDxe/PciConfig.c`：PCI 配置空间访问与重映射工具层。负责定位设备、查找扩展 capability、读 BAR0、设置 ReBAR size、保存/恢复桥窗口和设备 BAR，供 `ReBar.c` 与 `SetupNvStraps.c` 调用。
@@ -140,7 +142,7 @@
 - **问“菜单操作如何映射到配置”**：先看 `ReBarState/ConfigurationWizard.ixx` 与 `NvStrapsConfig.hh`
 - **问“状态码含义”**：先看 `ReBarDxe/include/StatusVar.h`，再看 `ReBarState/StatusVar.ixx`
 - **问“支持哪些 GPU”**：先看 `ReBarDxe/DeviceRegistry.c` 与 `ReBarDxe/include/DeviceRegistry.h`
-- **问“如何构建 FFS / Windows EXE”**：先看 `ReBarDxe/buildffs.py`、`ReBarDxe/ReBarDxe.inf`、`ReBarDxe/ReBar.dsc`、`ReBarState/CMakeLists.txt`
+- **问“如何构建 FFS / Windows EXE”**：先看 `ReBarDxe/buildffs.py`、`ReBarDxe/build_rebardxe.py`、`ReBarDxe/package_rebardxe.py`、`ReBarDxe/ReBarDxe.inf`、`ReBarDxe/ReBar.dsc`、`ReBarState/CMakeLists.txt`
 - **问“旧主板还要打哪些 BIOS 补丁”**：先看 `UEFIPatch/patches.txt`
 
 ## 维护建议

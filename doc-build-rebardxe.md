@@ -1,152 +1,198 @@
 ## 从源码到 FFS 的最终可复现构建命令
 
 ## 1. 文档目的
-本文只记录当前这台机器上已经实际验证通过的 `ReBarDxe -> NvStrapsReBar.ffs` 构建方式，目标是后续在同一环境中可以直接照抄复现。
+本文用于指导后续开发者在**其它 Windows 电脑**上稳定复现 `ReBarDxe -> NvStrapsReBar.ffs` 的构建与打包。
 
-## 2. 当前已验证环境
-- `edk2` 根目录：`D:\project\edk2`
-- 本仓库目录：`D:\project\edk2\NvStrapsReBar`
-- Python：`C:\Users\sunny\AppData\Local\Programs\Python\Python311\python.exe`
-- Python 版本：`3.11.4`
-- `pefile` 版本：`2024.8.26`
-- EDK2 BaseTools：`D:\project\edk2\BaseTools\Bin\Win32`
-- VS 工具链目录：`D:\VisualStudio\2022\VC\Tools\MSVC\14.36.32532\`
-- NASM 目录：`C:\Program Files\NASM\`
+本文重点说明：
+- 哪些变量必须先确认
+- 这些变量在新电脑上通常应该去哪里找
+- 当前仓库提供的 3 个脚本分别负责什么
+- 最终正确的 FFS 打包必须包含哪些 section
 
-## 3. 前提条件
-以下条件在当前环境中已经满足：
+## 2. 目录与环境前提
+推荐目录结构：
+- `D:\project\edk2\`
+- `D:\project\edk2\NvStrapsReBar\`
+
+也就是说：
+- `EDK2_ROOT=<你的 edk2 根目录>`
+- `REPO_ROOT=<EDK2_ROOT>\NvStrapsReBar`
+
+当前构建方式默认：
+- 在 Windows 下执行
+- 使用 **x86 Native Tools Command Prompt for VS 2022** 或等效开发者命令行
+- EDK2 工具链标签使用 `VS2019`
+- 仓库位于 `edk2` 根目录下的 `NvStrapsReBar\`
+
+## 3. 关键变量与定位方法
+### 3.1 `VS2019_PREFIX`
+作用：让 EDK2 的 `VS2019` 工具链标签实际映射到本机可用的 MSVC 目录。
+
+要求：
+- 必须指向 `...\VC\Tools\MSVC\<版本号>\`
+- **末尾保留反斜杠 `\`**
+
+当前机器已验证值：
+- `D:\VisualStudio\2022\VC\Tools\MSVC\14.36.32532\`
+
+在新电脑上通常去这里找：
+- `C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\<版本号>\`
+- 或你自定义的 VS 安装目录下对应位置
+
+### 3.2 `NASM_PREFIX`
+作用：让 EDK2 能找到 `nasm.exe`。
+
+要求：
+- 必须指向**包含 `nasm.exe` 的目录**
+- **末尾保留反斜杠 `\`**
+
+当前机器已验证值：
+- `C:\Program Files\NASM\`
+
+在新电脑上可用下面方式确认：
+- 先执行 `where nasm`
+- 再把 `nasm.exe` 的上级目录作为 `NASM_PREFIX`
+
+### 3.3 `TARGET / TARGET_ARCH / TOOL_CHAIN_TAG`
+当前建议固定为：
+- `TARGET=RELEASE`
+- `TARGET_ARCH=X64`
+- `TOOL_CHAIN_TAG=VS2019`
+
+### 3.4 脚本内部自动读取的定义
+以下值**不需要手工同步到命令里**，由脚本直接从源码读取：
+- `ReBarDxe/ReBar.dsc`
+  - `PLATFORM_NAME = NvStrapsReBar`
+  - `OUTPUT_DIRECTORY = Build/NvStrapsReBar`
+- `ReBarDxe/ReBarDxe.inf`
+  - `BASE_NAME = NvStrapsReBar`
+  - `FILE_GUID = 06a0b4db-3f73-4cbb-81fc-dabf6ea720c1`
+
+这意味着以后不要再手工维护一份单独的 FFS GUID。
+
+## 4. 一次性依赖检查
+至少确认下面几项已经满足：
 - `edk2` 已完成 submodule 初始化
 - `BaseTools` 已可用
-- 已安装 Python 模块：`pefile`
-- 已安装 NASM，且可通过 `NASM_PREFIX` 指向 `C:\Program Files\NASM\`
-- 使用 VS2022，但 EDK2 构建标签仍使用 `VS2019`
+- Python 已安装
+- 已安装 `pefile`
+- 已安装 NASM
 
-如果后续新环境缺依赖，可先执行：
+如果 `pefile` 缺失，可执行：
 
 ```bat
 py -3 -m pip install pefile
 ```
 
-## 4. 推荐复现方式
-推荐在 **x86 Native Tools Command Prompt for VS 2022** 或等效的 VS 开发者命令行中执行。
+推荐先检查：
 
+```bat
+where cl
+where nmake
+where nasm
+py -3 -c "import pefile; print(pefile.__version__)"
+```
+
+## 5. 仓库中的 3 个构建脚本
+当前 `ReBarDxe/` 下脚本已拆分为：
+- `buildffs.py`：总体流程脚本，串联“构建 + 打包”
+- `build_rebardxe.py`：只负责执行 EDK2 `build`
+- `package_rebardxe.py`：只负责给 EFI 补 `NX_COMPAT`，并打包 `PE32 + UI + DXE_DEPEX`
+
+推荐关系：
+- 正常构建时，优先执行 `buildffs.py`
+- 要排障时，再分别执行 `build_rebardxe.py` 和 `package_rebardxe.py`
+
+## 6. 推荐复现命令
 先进入 `edk2` 根目录：
 
 ```bat
 cd /d D:\project\edk2
 ```
 
-然后按下面顺序执行。
-
-### 4.1 设置当前环境变量
+然后设置关键变量并初始化 EDK2：
 
 ```bat
 set VS2019_PREFIX=D:\VisualStudio\2022\VC\Tools\MSVC\14.36.32532\
 set NASM_PREFIX=C:\Program Files\NASM\
-```
-
-说明：
-- `VS2019_PREFIX` 是为了让 EDK2 的 `VS2019` 工具链标签实际落到本机 VS2022 的 MSVC 目录
-- `NASM_PREFIX` 是为了避免当前 shell 没有自动继承 NASM 到 `PATH` 时构建失败
-
-### 4.2 初始化 EDK2 环境
-
-```bat
+set TARGET=RELEASE
+set TARGET_ARCH=X64
+set TOOL_CHAIN_TAG=VS2019
 call edksetup.bat
 ```
 
-### 4.3 编译 DXE，生成 EFI
+### 6.1 一键跑完整流程
 
 ```bat
-build -a X64 -b RELEASE -t VS2019 --platform=NvStrapsReBar/ReBarDxe/ReBar.dsc
+py -3 NvStrapsReBar\ReBarDxe\buildffs.py RELEASE
 ```
 
-成功后应生成：
-- `D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64\NvStrapsReBar.efi`
-
-### 4.4 给 EFI 补上 NX_COMPAT 标志
+### 6.2 只跑“构建”步骤
 
 ```bat
-py -3 -c "from pefile import PE; import os; p=r'D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64\NvStrapsReBar.efi'; pe=PE(p); pe.OPTIONAL_HEADER.DllCharacteristics |= (1<<8); pe.merge_modified_section_data(); os.remove(p); pe.write(p)"
+py -3 NvStrapsReBar\ReBarDxe\build_rebardxe.py RELEASE
 ```
 
-### 4.5 打包生成 FFS
+### 6.3 只跑“打包”步骤
 
 ```bat
-cd /d D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64
-del /f /q pe32.sec name.sec NvStrapsReBar.ffs 2>nul
-D:\project\edk2\BaseTools\Bin\Win32\GenSec.exe -o pe32.sec NvStrapsReBar.efi -S EFI_SECTION_PE32
-D:\project\edk2\BaseTools\Bin\Win32\GenSec.exe -o name.sec -S EFI_SECTION_USER_INTERFACE -n NvStrapsReBar
-D:\project\edk2\BaseTools\Bin\Win32\GenFfs.exe -g 90d10790-bbfa-404b-873b-5bdb3ada3c56 -o NvStrapsReBar.ffs -i pe32.sec -i name.sec -t EFI_FV_FILETYPE_DRIVER --checksum
-dir NvStrapsReBar.ffs
+py -3 NvStrapsReBar\ReBarDxe\package_rebardxe.py RELEASE
 ```
 
-最终产物：
-- `D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64\NvStrapsReBar.ffs`
+## 7. 这套打包流程的关键点
+`package_rebardxe.py` 会做下面这些事：
+- 从 `ReBarDxe.inf` 读取 `BASE_NAME / FILE_GUID`
+- 从 `ReBar.dsc` 读取 `PLATFORM_NAME / OUTPUT_DIRECTORY`
+- 定位 `NvStrapsReBar.efi` 与 `NvStrapsReBar.depex`
+- 给 `NvStrapsReBar.efi` 补 `NX_COMPAT`
+- 生成：
+  - `EFI_SECTION_PE32`
+  - `EFI_SECTION_USER_INTERFACE`
+  - `EFI_SECTION_DXE_DEPEX`
+- 使用正确的 `FILE_GUID` 生成 `NvStrapsReBar.ffs`
 
-## 5. 一次执行版命令清单
-如果你只想按顺序复制粘贴，下面这组就是当前环境下最稳的最终命令：
+其中最重要的一点是：
+- 最终 FFS **必须包含 `DXE_DEPEX`**
+- GUID **必须和 `ReBarDxe.inf` 的 `FILE_GUID` 一致**
 
-```bat
-cd /d D:\project\edk2
-set VS2019_PREFIX=D:\VisualStudio\2022\VC\Tools\MSVC\14.36.32532\
-set NASM_PREFIX=C:\Program Files\NASM\
-call edksetup.bat
-build -a X64 -b RELEASE -t VS2019 --platform=NvStrapsReBar/ReBarDxe/ReBar.dsc
-py -3 -c "from pefile import PE; import os; p=r'D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64\NvStrapsReBar.efi'; pe=PE(p); pe.OPTIONAL_HEADER.DllCharacteristics |= (1<<8); pe.merge_modified_section_data(); os.remove(p); pe.write(p)"
-cd /d D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64
-del /f /q pe32.sec name.sec NvStrapsReBar.ffs 2>nul
-D:\project\edk2\BaseTools\Bin\Win32\GenSec.exe -o pe32.sec NvStrapsReBar.efi -S EFI_SECTION_PE32
-D:\project\edk2\BaseTools\Bin\Win32\GenSec.exe -o name.sec -S EFI_SECTION_USER_INTERFACE -n NvStrapsReBar
-D:\project\edk2\BaseTools\Bin\Win32\GenFfs.exe -g 90d10790-bbfa-404b-873b-5bdb3ada3c56 -o NvStrapsReBar.ffs -i pe32.sec -i name.sec -t EFI_FV_FILETYPE_DRIVER --checksum
-dir NvStrapsReBar.ffs
-```
-
-## 6. 可选：继续使用 buildffs.py
-如果你想继续用仓库自带脚本，也可以，但要注意执行目录必须是 `ReBarDxe/`，否则脚本内部的 `os.chdir("../..")` 会跳错位置。
-
-命令如下：
-
-```bat
-cd /d D:\project\edk2
-set VS2019_PREFIX=D:\VisualStudio\2022\VC\Tools\MSVC\14.36.32532\
-set NASM_PREFIX=C:\Program Files\NASM\
-call edksetup.bat
-cd /d D:\project\edk2\NvStrapsReBar\ReBarDxe
-py -3 buildffs.py RELEASE
-```
-
-但从“可控、可排障、可复现”的角度，仍更推荐第 4 节的显式分步命令。
-
-## 7. 常见问题
-### 7.1 提示找不到 `nasm`
-即使系统 PATH 没刷进当前 shell，只要：
-
-```bat
-set NASM_PREFIX=C:\Program Files\NASM\
-```
-
-通常就能继续构建。
-
-### 7.2 提示找不到 `build` / `GenSec` / `GenFfs`
-先确认当前在 `D:\project\edk2`，然后重新执行：
-
-```bat
-call edksetup.bat
-```
-
-### 7.3 VS2022 已安装，但 EDK2 仍要求 `VS2019`
-这是 EDK2 工具链标签问题，不代表必须安装 VS2019。当前环境可直接使用：
-
-```bat
-set VS2019_PREFIX=D:\VisualStudio\2022\VC\Tools\MSVC\14.36.32532\
-```
-
-### 7.4 `buildffs.py` 直接运行后路径不对
-脚本默认假设仓库位于 `edk2` 根目录下的 `NvStrapsReBar/`，并且应当从 `ReBarDxe/` 目录启动。
-
-## 8. 当前已验证的最终产物位置
+## 8. 预期产物位置
+按当前配置，成功后应得到：
 - `D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64\NvStrapsReBar.efi`
 - `D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64\NvStrapsReBar.ffs`
 
-本文只保留当前这套有效命令，不记录历史尝试过程。
+中间还会用到：
+- `D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64\NvStrapsReBar\ReBarDxe\ReBarDxe\OUTPUT\NvStrapsReBar.depex`
+
+## 9. 需要手工排障时优先检查的点
+### 9.1 找不到 `build` / `GenSec` / `GenFfs`
+先确认：
+- 当前 shell 已执行 `call edksetup.bat`
+- 当前目录是 `EDK2_ROOT`
+
+### 9.2 提示找不到 `nasm`
+优先检查：
+- `NASM_PREFIX` 是否指向 `nasm.exe` 所在目录
+- 结尾是否保留了反斜杠 `\`
+
+### 9.3 VS2022 已安装，但 EDK2 仍要求 `VS2019`
+这是 EDK2 工具链标签约定，不代表必须安装 VS2019 IDE。
+关键是把：
+- `VS2019_PREFIX`
+
+正确指向本机实际存在的 MSVC 目录。
+
+### 9.4 旧命令能生成 FFS，但刷机后 DXE 不加载
+优先检查是否犯了下面两个错误：
+- FFS 没有打入 `DXE_DEPEX`
+- FFS GUID 不是 `06a0b4db-3f73-4cbb-81fc-dabf6ea720c1`
+
+## 10. 当前已验证环境
+当前机器上已经实际跑通的关键环境如下：
+- `edk2` 根目录：`D:\project\edk2`
+- 仓库目录：`D:\project\edk2\NvStrapsReBar`
+- Python：`3.11.4`
+- `pefile`：`2024.8.26`
+- VS 工具链目录：`D:\VisualStudio\2022\VC\Tools\MSVC\14.36.32532\`
+- NASM 目录：`C:\Program Files\NASM\`
+
+本文只保留当前有效的构建/打包方式，不记录历史尝试过程。
