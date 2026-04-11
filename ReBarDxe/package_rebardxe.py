@@ -17,6 +17,7 @@ INF_PATH = os.path.join(SCRIPT_DIR, "ReBarDxe.inf")
 DSC_PATH = os.path.join(SCRIPT_DIR, "ReBar.dsc")
 SHELL = sys.platform == "win32"
 IMAGE_DLLCHARACTERISTICS_NX_COMPAT = 0x0100
+FFS_GUID = "90d10790-bbfa-404b-873b-5bdb3ada3c56"
 
 
 def run(command, cwd):
@@ -64,7 +65,7 @@ def main():
     platform_name = read_define(DSC_PATH, "PLATFORM_NAME")
     output_directory = read_define(DSC_PATH, "OUTPUT_DIRECTORY")
     name = read_define(INF_PATH, "BASE_NAME")
-    guid = read_define(INF_PATH, "FILE_GUID")
+    module_guid = read_define(INF_PATH, "FILE_GUID")
 
     build_output_dir = os.path.join(EDK2_ROOT, output_directory, f"{buildtype}_{tool_chain_tag}", target_arch)
     rebar_dxe = os.path.join(build_output_dir, f"{name}.efi")
@@ -80,7 +81,8 @@ def main():
     print(f"Build output directory: {build_output_dir}")
     print(f"EFI image: {rebar_dxe}")
     print(f"DEPEX: {rebar_depex}")
-    print(f"FILE_GUID: {guid}")
+    print(f"Module FILE_GUID (INF): {module_guid}")
+    print(f"FFS GUID (GenFfs): {FFS_GUID}")
 
     set_nx_compat_flag(rebar_dxe)
     remove_if_exists(pe32_sec, name_sec, depex_sec, ffs_path)
@@ -93,7 +95,7 @@ def main():
             [
                 "GenFfs",
                 "-g",
-                guid,
+                FFS_GUID,
                 "-o",
                 os.path.basename(ffs_path),
                 "-i",
