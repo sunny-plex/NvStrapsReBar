@@ -245,13 +245,13 @@ static CHAR16 const *FindSetupVariable(EFI_GUID *efiGUID)
 	SetupVar_None,
 	SetupVar_Custom,
 	SetupVar_Setup
-    }
-	setupVarName = SetupVar_None;
+    };
+	enum SetupVarName setupVarName = SetupVar_None;
 
     bool multipleCustomVariables = false;
 
-    UefiString varName = { .ptr = NULL, .capacity = 0u, .length = 0u };
-    EFI_GUID varGuid = { };
+    UefiString varName = { NULL, 0u, 0u };
+    EFI_GUID varGuid = { 0u };
 
     if (!AllocateUefiString(&varName, 64u))
 	return NULL;
@@ -345,7 +345,7 @@ bool IsSetupVariableChanged()
     if (errorCode)
 	return true;
 
-    EFI_GUID setupVarGuid = { .Data1 = 0u, .Data2 = 0u, .Data3 = 0u, };
+    EFI_GUID setupVarGuid = { 0u };
     CHAR16 const *varName = FindSetupVariable(&setupVarGuid);
 
     if (!varName)

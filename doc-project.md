@@ -52,6 +52,7 @@
 ### 根目录
 - `LICENSE`：MIT 许可证。
 - `README.md`：面向用户的使用说明、平台限制、刷入/启用 ReBAR 的操作步骤。
+- `doc-build-rebardxe.md`：当前已验证环境下，从 `ReBarDxe` 源码生成 `NvStrapsReBar.ffs` 的可复现命令文档。
 - `compile_commands.template.json`：给 clangd/IDE 用的编译数据库模板，覆盖 `ReBarDxe` 主要源文件，不是正式构建入口。
 - `rebar.png`：项目相关示意/截图资源，主要供 README 或发布展示使用。
 - `doc-project.md`：当前文档，面向 AI/开发者的代码导航索引。

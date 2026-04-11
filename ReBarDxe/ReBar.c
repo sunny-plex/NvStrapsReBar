@@ -21,6 +21,7 @@ SPDX-License-Identifier: MIT
 
 #include <Library/DebugLib.h>
 
+#include "pciRegs.h"
 #include "LocalAppConfig.h"
 #include "StatusVar.h"
 #include "PciConfig.h"
