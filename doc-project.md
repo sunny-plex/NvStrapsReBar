@@ -23,7 +23,7 @@
 2. 根据配置和 CMOS 清除检测结果，设置 `NvStrapsReBarStatus`，并初始化 S3 resume 脚本记录。
 3. DXE 通过 `PciHostBridgeResourceAllocationProtocol` 相关流程枚举设备。
 4. `SetupNvStraps.c` 识别目标 GPU/桥，必要时保存桥窗口和 GPU BAR0，临时重映射后写入 NVIDIA vendor-specific straps 寄存器。
-5. 如果主板侧也需要 ReBAR 大小干预，则通过 `PciConfig.c` 查找 PCIe ReBAR capability 并设置 BAR 大小。
+5. 如果主板侧也需要 ReBAR 大小干预，则通过 `PciConfig.c` 查找 PCIe ReBAR capability 并设置 BAR 大小；`v0.5` 还在 `GPU_ONLY` 模式下对 `EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL->Pci.Read` 做定向虚拟化，强制 `PciBusDxe` 只看到目标 GPU BAR1 的目标 size mask。
 6. 若启用 S3 支持，关键寄存器写入会同步记录到 `EFI_S3_SAVE_STATE_PROTOCOL`，保证睡眠恢复后继续生效。
 
 ### 3. BIOS 补丁链路
@@ -60,7 +60,7 @@
 - `ReBarDxe/ReBarDxe.inf`：EDK2 模块清单；声明 DXE driver、入口 `rebarInit`、依赖协议、源文件和编译选项。
 - `ReBarDxe/ReBar.dsc`：EDK2 平台构建描述；挂载 `ReBarDxe.inf` 并绑定所需基础库。
 - `ReBarDxe/buildffs.py`：自动调用 `build`、修正 PE `NX_COMPAT` 标志，并用 `GenSec/GenFfs` 生成 `NvStrapsReBar.ffs`。
-- `ReBarDxe/ReBar.c`：DXE 主控文件。负责入口初始化、读取配置、设置状态、检测 CMOS clear、挂接 PCI 枚举相关流程，并对每个设备调用 `NvStraps_EnumDevice` / `NvStraps_CheckDevice` / `NvStraps_Setup`。
+- `ReBarDxe/ReBar.c`：DXE 主控文件。负责入口初始化、读取配置、设置状态、检测 CMOS clear、挂接 PCI 枚举相关流程，并对每个设备调用 `NvStraps_EnumDevice` / `NvStraps_CheckDevice` / `NvStraps_Setup`；当前还包含 `HostBridgeResourceAllocation->PreprocessController` 多实例 hook，以及 `GPU_ONLY` 模式下的 `RootBridgeIo->Pci.Read` 定向虚拟化 hook/notify。
 - `ReBarDxe/SetupNvStraps.c`：GPU 处理核心。负责识别目标 NVIDIA/Turing GPU、决定是否需要 straps 改写、根据配置计算 BAR 选择、读写 NVIDIA vendor-specific 寄存器、确认生效并可联动主板侧 BAR 大小策略。
 - `ReBarDxe/PciConfig.c`：PCI 配置空间访问与重映射工具层。负责定位设备、查找扩展 capability、读 BAR0、设置 ReBAR size、保存/恢复桥窗口和设备 BAR，供 `ReBar.c` 与 `SetupNvStraps.c` 调用。
 - `ReBarDxe/S3ResumeScript.c`：S3 恢复脚本封装。负责定位 `EFI_S3_SAVE_STATE_PROTOCOL`，把关键的 PCI/MMIO 改写记录到恢复脚本，避免睡眠恢复后配置丢失。

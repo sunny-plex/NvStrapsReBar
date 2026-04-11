@@ -1,4 +1,40 @@
 <h1 align="center">NvStrapsReBar</h1>
+
+## v0.5 update
+
+`v0.5` is focused on newer platform firmware where the old post-write BAR programming flow is no longer reliable.
+
+### Problem discovery
+
+During debugging on recent server/workstation platforms, the DXE driver was confirmed to load correctly, the target NVIDIA GPU was matched correctly, and the BAR override path was reached. However, the final BAR size observed by the OS still did not match the requested value. This showed that the issue was not a simple "driver did not run" case. Instead, a later PCI / ReBAR enumeration step in platform firmware was re-reading capability data and programming BAR size again, effectively overriding the result.
+
+### Fix in v0.5
+
+To address that behavior, `v0.5` adds a more targeted virtualization path for `EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL->Pci.Read`.
+
+Instead of only trying to write back the desired BAR size after enumeration steps, `v0.5` intercepts configuration-space reads for the target GPU and only for the target Resizable BAR capability entry. For those reads, it returns a virtual capability mask that advertises only the user-selected BAR size for the target GPU BAR. This is intended to make `PciBusDxe` choose the desired size by itself, instead of choosing another size later and overwriting the earlier result.
+
+The implementation is intentionally narrow in scope:
+
+* only the selected target GPU is affected
+* only the target ReBAR capability/control registers are virtualized
+* unrelated PCI config reads are passed through unchanged
+* multiple Root Bridge instances are handled
+* protocol notify is used so the hook can still attach on platforms where protocol installation happens later
+
+### Who should use v0.5
+
+`v0.5` is recommended for users who see GPU straps being applied correctly, but still do not get the expected BAR size in the operating system.
+
+It is especially relevant for:
+
+* newer vendor BIOS builds, likely including many 2024+ firmware branches and boards derived from newer EDK2 PCI bus logic
+* systems where platform-native ReBAR support exists, but firmware later reprograms BAR sizing after the GPU-side override has already succeeded
+* memory-modded cards, where directly forcing BAR1 to cover the entire reported VRAM size is not always the correct behavior
+* users trying to combine this project with P2P-patched NVIDIA drivers and NCCL PCIe-optimized access paths, where BAR sizing must match the actual intended mapping strategy instead of blindly mirroring full VRAM size
+
+If your older firmware already works correctly with earlier releases, `v0.5` may not be strictly required. But on newer BIOS generations, and especially on firmware that appears to re-enumerate or reprogram ReBAR late, `v0.5` is the safer choice.
+
 <p>UEFI driver to enable and test Resizable BAR on Turing graphics cards (GTX 1600, RTX 2000).</p>
 <p>This is a copy of the rather popular <a href="https://github.com/xCuri0/ReBARUEFI">ReBarUEFI</a> DXE driver. <a href="https://github.com/xCuri0/ReBARUEFI">ReBarUEFI</a> enables Resizable BAR for older motherboards and chipsets without ReBAR support from the manufacturer. NvStrapsReBar was created to test Resizable BAR support for GPUs from the RTX 2000 (and GTX 1600, Turing architecture) line. For the GTX 1000 cards (Pascal architecture) and older the tool can also enable a large BAR on the PCI bus, but it is fixed size and not resizable, so it is not the same as ReBAR. But then the NVIDIA driver for Windows shows a blue screen or resets the computer during boot if the BAR size has been changed. So GTX 1000 cards still can not enable ReBAR. The proprietary Linux driver does not crash, but does not pick up the new BAR size either (NVIDIA, could you please help fixing the Pascal driver ?)</p>
 
