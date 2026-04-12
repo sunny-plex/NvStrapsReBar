@@ -5,10 +5,9 @@
 #
 import os
 import re
+import struct
 import subprocess
 import sys
-
-from pefile import PE
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(SCRIPT_DIR)
@@ -50,11 +49,38 @@ def remove_if_exists(*paths):
 
 
 def set_nx_compat_flag(path):
-    pe = PE(path)
-    pe.OPTIONAL_HEADER.DllCharacteristics |= IMAGE_DLLCHARACTERISTICS_NX_COMPAT
-    pe.merge_modified_section_data()
-    os.remove(path)
-    pe.write(path)
+    with open(path, "r+b") as file:
+        dos_header = file.read(64)
+        if len(dos_header) < 64 or dos_header[:2] != b"MZ":
+            raise RuntimeError(f"Invalid DOS header: {path}")
+
+        pe_offset = struct.unpack_from("<I", dos_header, 0x3C)[0]
+        optional_header_offset = pe_offset + 4 + 20
+
+        file.seek(pe_offset)
+        if file.read(4) != b"PE\0\0":
+            raise RuntimeError(f"Invalid PE signature: {path}")
+
+        file.seek(optional_header_offset)
+        magic_data = file.read(2)
+        if len(magic_data) != 2:
+            raise RuntimeError(f"Missing optional header: {path}")
+
+        magic = struct.unpack("<H", magic_data)[0]
+        if magic not in (0x10B, 0x20B):
+            raise RuntimeError(f"Unsupported PE optional header magic 0x{magic:x}: {path}")
+
+        dllchar_offset = optional_header_offset + 0x46
+        file.seek(dllchar_offset)
+        dllchar_data = file.read(2)
+        if len(dllchar_data) != 2:
+            raise RuntimeError(f"Missing DllCharacteristics field: {path}")
+
+        dllchar = struct.unpack("<H", dllchar_data)[0]
+        updated = dllchar | IMAGE_DLLCHARACTERISTICS_NX_COMPAT
+        if updated != dllchar:
+            file.seek(dllchar_offset)
+            file.write(struct.pack("<H", updated))
 
 
 def main():
