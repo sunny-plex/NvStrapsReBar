@@ -4,7 +4,7 @@
 本文件只描述当前仓库的工程依赖、推荐环境、构建入口、产物位置与常见问题，方便后续开发者或 AI 直接定位“怎么把项目编译出来”。
 
 如果目标是复现 `ReBarDxe -> NvStrapsReBar.ffs` 的完整构建/打包流程，尤其是要在**其它电脑**上重新配置变量、定位 MSVC/NASM 目录、分步排障，应优先查看：
-- `doc-build-rebardxe.md`
+- `doc-build-rebar_dxe.md`
 
 该文档是 `ReBarDxe` 构建与打包的详细复现指南；本文只保留工程级总览。
 
@@ -22,7 +22,7 @@
 
 推荐环境：
 - Windows 10/11 x64
-- Visual Studio 2022 Community（安装“使用 C++ 的桌面开发”）
+- Visual Studio 2022 Community / Build Tools（安装“使用 C++ 的桌面开发”或等效 C++ Build Tools）
 - Windows SDK（通常随 VS 一起安装）
 - Python 3.x
 - Git
@@ -38,7 +38,10 @@
 - `ReBarDxe/ReBarDxe.inf`：EDK2 模块描述
 - `ReBarDxe/buildffs.py`：总体流程脚本，串联“构建 + 打包”
 - `ReBarDxe/build_rebardxe.py`：构建步骤脚本，负责调用 EDK2 `build`
-- `ReBarDxe/package_rebardxe.py`：打包步骤脚本，负责补 `NX_COMPAT` 并封装 `PE32 + UI + DXE_DEPEX`
+- `ReBarDxe/package_rebardxe.py`：打包步骤脚本，负责补 `NX_COMPAT` 并封装 `PE32 + UI`
+
+此外仓库里还保留了一个用于复现作者历史可用样本的遗留目录：
+- `ReBarDxe0.3/`：作者兼容的 `v0.3` 构建目录；当前已验证其作者版复现需要 `MSVC/Linker 14.39`，且当前项目已统一为 `PE32 + UI` 打包，不带 `DXE_DEPEX`
 
 因此要成功生成 `NvStrapsReBar.ffs`，系统里必须能直接调用：
 - `build`
@@ -74,7 +77,7 @@
 
 ## 6. 一次性环境准备
 建议按下面顺序准备环境：
-1. 安装 Visual Studio 2022 Community，并勾选“使用 C++ 的桌面开发”
+1. 安装 Visual Studio 2022 Community / Build Tools，并勾选“使用 C++ 的桌面开发”或等效 C++ Build Tools
 2. 安装 Python 3，并加入 PATH
 3. 安装 Git
 4. 安装 CMake 3.28+
@@ -115,15 +118,20 @@
 3. 设置 `VS2019_PREFIX`、`NASM_PREFIX`、`TARGET`、`TARGET_ARCH`、`TOOL_CHAIN_TAG`
 4. 执行 `py -3 NvStrapsReBar\ReBarDxe\buildffs.py RELEASE`
 
+如果当前入口不是开发者命令行，而是 PowerShell / VSCode 任务 / 自动化宿主，建议先显式加载 `VsDevCmd.bat`，再执行 `edksetup.bat` 和后续脚本；否则可能出现标准头缺失、UCRT 环境不完整、`nmake` 路径不正确等问题。
+
 构建过程会做这些事：
 - 调用 `build_rebardxe.py` 执行 EDK2 `build`
 - 找到生成的 `NvStrapsReBar.efi`
 - 用 `package_rebardxe.py` 设置 `NX_COMPAT`
 - 调用 `GenSec` 和 `GenFfs`
-- 把 `PE32 + UI + DXE_DEPEX` 一起封进 FFS
+- 把 `PE32 + UI` 一起封进 FFS
 - 最终生成 `NvStrapsReBar.ffs`
 
-更详细的跨机器复现说明见：`doc-build-rebardxe.md`
+如果目标是复现作者历史可用 `v0.3`，则应使用：
+- `py -3 NvStrapsReBar\ReBarDxe0.3\buildffs.py RELEASE`
+
+更详细的跨机器复现说明见：`doc-build-rebar_dxe.md`
 
 默认产物位置：
 - `%UserProfile%\edk2\Build\NvStrapsReBar\RELEASE_*\X64\NvStrapsReBar.efi`
@@ -155,16 +163,22 @@
 ### 11.1 `build` / `GenFfs` / `GenSec` 找不到
 说明 EDK2 环境没有初始化，或者不是在已执行 `edksetup.bat` 的命令行里构建。
 
-### 11.2 `pefile` 导入失败
+### 11.2 PowerShell / 自动化里变量明明设置了，但仍缺标准头或工具链路径异常
+优先检查：
+- 是否真的先加载了 `VsDevCmd.bat`
+- `VS2019_PREFIX` / `NASM_PREFIX` 是否进入了最终执行 `build` 的那个进程
+- 如果 MSVC 路径带空格，是否需要把 `VS2019_PREFIX` 改用 8.3 短路径
+
+### 11.3 `pefile` 导入失败
 说明 Python 依赖未安装，执行：`pip install pefile`。
 
-### 11.3 CMake 配置失败或 modules 相关报错
+### 11.4 CMake 配置失败或 modules 相关报错
 优先检查：
 - CMake 版本是否达到 3.28+
 - 是否使用支持 C++23 modules 的 MSVC / Clang
 - VS 的 C++ 工具链和 Windows SDK 是否完整安装
 
-### 11.4 仓库路径不对导致 `buildffs.py` / `build_rebardxe.py` 找不到平台文件
+### 11.5 仓库路径不对导致 `buildffs.py` / `build_rebardxe.py` 找不到平台文件
 优先检查仓库是否位于 `edk2` 根目录下的 `NvStrapsReBar/`。
 
 ## 12. 维护建议

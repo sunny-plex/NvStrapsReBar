@@ -6,8 +6,8 @@
 本文重点说明：
 - 哪些变量必须先确认
 - 这些变量在新电脑上通常应该去哪里找
-- 当前仓库提供的 3 个脚本分别负责什么
-- 最终正确的 FFS 打包必须包含哪些 section
+- 当前仓库提供的脚本分别负责什么
+- 主线 `ReBarDxe` 与作者兼容的 `ReBarDxe0.3` 当前分别有哪些构建要求
 
 ## 2. 目录与环境前提
 推荐目录结构：
@@ -33,11 +33,15 @@
 - **末尾保留反斜杠 `\`**
 
 当前机器已验证值：
-- `D:\VisualStudio\2022\VC\Tools\MSVC\14.36.32532\`
+- 长路径：`C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.39.33519\`
+- 当前用于 `VS2019_PREFIX` 的稳定写法：`C:\PROGRA~2\MICROS~2\2022\BUILDT~1\VC\Tools\MSVC\1439~1.335\`
 
 在新电脑上通常去这里找：
+- `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\<版本号>\`
 - `C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\<版本号>\`
 - 或你自定义的 VS 安装目录下对应位置
+
+如果 EDK2 在带空格路径上调用工具链出现异常，可在 `VS2019_PREFIX` 中改用对应的 8.3 短路径。
 
 ### 3.2 `NASM_PREFIX`
 作用：让 EDK2 能找到 `nasm.exe`。
@@ -59,16 +63,13 @@
 - `TARGET_ARCH=X64`
 - `TOOL_CHAIN_TAG=VS2019`
 
-### 3.4 脚本内部自动读取的定义
-以下值**不需要手工同步到命令里**，由脚本直接从源码读取：
-- `ReBarDxe/ReBar.dsc`
-  - `PLATFORM_NAME = NvStrapsReBar`
-  - `OUTPUT_DIRECTORY = Build/NvStrapsReBar`
-- `ReBarDxe/ReBarDxe.inf`
-  - `BASE_NAME = NvStrapsReBar`
-  - `FILE_GUID = 06a0b4db-3f73-4cbb-81fc-dabf6ea720c1`
+### 3.4 需要特别区分的两个 GUID
+- 模块 `FILE_GUID`：`06a0b4db-3f73-4cbb-81fc-dabf6ea720c1`
+- 当前 BIOS 集成验证使用的固定 FFS GUID：`90d10790-bbfa-404b-873b-5bdb3ada3c56`
 
-这意味着以后不要再手工维护一份单独的 FFS GUID。
+注意：
+- **不要把最终 FFS GUID 直接改成模块 `FILE_GUID`**
+- 当前主线 `ReBarDxe/package_rebardxe.py` 和本地作者兼容 `v0.3` 复现，都仍以固定 FFS GUID `90D1...` 为准
 
 ## 4. 一次性依赖检查
 至少确认下面几项已经满足：
@@ -93,15 +94,23 @@ where nasm
 py -3 -c "import pefile; print(pefile.__version__)"
 ```
 
-## 5. 仓库中的 3 个构建脚本
-当前 `ReBarDxe/` 下脚本已拆分为：
+## 5. 仓库中的相关构建脚本
+### 5.1 主线 `ReBarDxe/`
 - `buildffs.py`：总体流程脚本，串联“构建 + 打包”
 - `build_rebardxe.py`：只负责执行 EDK2 `build`
-- `package_rebardxe.py`：只负责给 EFI 补 `NX_COMPAT`，并打包 `PE32 + UI + DXE_DEPEX`
+- `package_rebardxe.py`：只负责给 EFI 补 `NX_COMPAT`，并打包 `PE32 + UI`
 
 推荐关系：
 - 正常构建时，优先执行 `buildffs.py`
 - 要排障时，再分别执行 `build_rebardxe.py` 和 `package_rebardxe.py`
+
+### 5.2 作者兼容的 `ReBarDxe0.3/`
+- `buildffs.py`：遗留的一体化脚本，用于复现作者历史可用 `v0.3`
+
+当前已验证：
+- `ReBarDxe0.3` 要复现作者可用样本，必须先对齐到 `MSVC/Linker 14.39`
+- 构建出的 `PE` 本体可与作者样本一致
+- 当前仓库已统一为与作者一致的打包策略：最终 `FFS` 为 `PE32 + UI`，**不带 `DXE_DEPEX`**
 
 ## 6. 推荐复现命令
 先进入 `edk2` 根目录：
@@ -113,55 +122,68 @@ cd /d D:\project\edk2
 然后设置关键变量并初始化 EDK2：
 
 ```bat
-set VS2019_PREFIX=D:\VisualStudio\2022\VC\Tools\MSVC\14.36.32532\
-set NASM_PREFIX=C:\Program Files\NASM\
+set "VS2019_PREFIX=C:\PROGRA~2\MICROS~2\2022\BUILDT~1\VC\Tools\MSVC\1439~1.335\"
+set "NASM_PREFIX=C:\Program Files\NASM\"
 set TARGET=RELEASE
 set TARGET_ARCH=X64
 set TOOL_CHAIN_TAG=VS2019
 call edksetup.bat
 ```
 
-### 6.1 一键跑完整流程
+如果当前入口不是已加载 VS 工具链的开发者命令行，而是 PowerShell / 自动化宿主，建议先显式调用 `VsDevCmd.bat`，再触发 `edksetup.bat` 和 Python 脚本。
+
+### 6.1 一键跑主线完整流程
 
 ```bat
 py -3 NvStrapsReBar\ReBarDxe\buildffs.py RELEASE
 ```
 
-### 6.2 只跑“构建”步骤
+### 6.2 一键跑作者兼容的 `v0.3`
+
+```bat
+py -3 NvStrapsReBar\ReBarDxe0.3\buildffs.py RELEASE
+```
+
+### 6.3 只跑主线“构建”步骤
 
 ```bat
 py -3 NvStrapsReBar\ReBarDxe\build_rebardxe.py RELEASE
 ```
 
-### 6.3 只跑“打包”步骤
+### 6.4 只跑主线“打包”步骤
 
 ```bat
 py -3 NvStrapsReBar\ReBarDxe\package_rebardxe.py RELEASE
 ```
 
 ## 7. 这套打包流程的关键点
-`package_rebardxe.py` 会做下面这些事：
+### 7.1 主线 `ReBarDxe/package_rebardxe.py`
+会做下面这些事：
 - 从 `ReBarDxe.inf` 读取 `BASE_NAME / FILE_GUID`
 - 从 `ReBar.dsc` 读取 `PLATFORM_NAME / OUTPUT_DIRECTORY`
-- 定位 `NvStrapsReBar.efi` 与 `NvStrapsReBar.depex`
+- 定位 `NvStrapsReBar.efi`
 - 给 `NvStrapsReBar.efi` 补 `NX_COMPAT`
 - 生成：
   - `EFI_SECTION_PE32`
   - `EFI_SECTION_USER_INTERFACE`
-  - `EFI_SECTION_DXE_DEPEX`
-- 使用正确的 `FILE_GUID` 生成 `NvStrapsReBar.ffs`
+- 使用固定 FFS GUID `90d10790-bbfa-404b-873b-5bdb3ada3c56` 生成 `NvStrapsReBar.ffs`
 
-其中最重要的一点是：
-- 最终 FFS **必须包含 `DXE_DEPEX`**
-- GUID **必须和 `ReBarDxe.inf` 的 `FILE_GUID` 一致**
+### 7.2 作者兼容的 `ReBarDxe0.3`
+这次本地已验证：
+- 先用 `MSVC/Linker 14.39` 构建，才能让 `PE` 本体与作者样本对齐
+- 历史上本地脚本若额外打入 `DXE_DEPEX`，会比作者版多一个 22 字节 section
+- 当前仓库已统一调整为：若目标是**完全复现作者可用的 `v0.3`**，默认就按 `PE32 + UI` 打包，不带 `DXE_DEPEX`
+
+因此不要再把“最终 FFS 必须总是包含 `DXE_DEPEX`”写成通用结论；当前项目默认就是**不打 `DXE_DEPEX`**。
 
 ## 8. 预期产物位置
 按当前配置，成功后应得到：
 - `D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64\NvStrapsReBar.efi`
 - `D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64\NvStrapsReBar.ffs`
 
-中间还会用到：
-- `D:\project\edk2\Build\NvStrapsReBar\RELEASE_VS2019\X64\NvStrapsReBar\ReBarDxe\ReBarDxe\OUTPUT\NvStrapsReBar.depex`
+如果目标是作者兼容的 `ReBarDxe0.3`，还会用到：
+- `D:\project\edk2\Build\NvStrapsReBar03\RELEASE_VS2019\X64\NvStrapsReBar.efi`
+- `D:\project\edk2\Build\NvStrapsReBar03\RELEASE_VS2019\X64\NvStrapsReBar.ffs`
 
 ## 9. 需要手工排障时优先检查的点
 ### 9.1 找不到 `build` / `GenSec` / `GenFfs`
@@ -181,10 +203,20 @@ py -3 NvStrapsReBar\ReBarDxe\package_rebardxe.py RELEASE
 
 正确指向本机实际存在的 MSVC 目录。
 
+当前已验证的作者兼容 `v0.3` 需要对齐到：
+- `MSVC/Linker 14.39`
+
+如果构建是在 PowerShell / 自动化宿主里触发，除设置 `VS2019_PREFIX` 外，还应先加载 `VsDevCmd.bat`，否则可能出现标准头缺失、UCRT 环境不完整等问题。
+
 ### 9.4 旧命令能生成 FFS，但刷机后 DXE 不加载
-优先检查是否犯了下面两个错误：
-- FFS 没有打入 `DXE_DEPEX`
-- FFS GUID 不是 `06a0b4db-3f73-4cbb-81fc-dabf6ea720c1`
+优先先区分目标版本：
+- 主线 `ReBarDxe/`：
+  - 检查 FFS GUID 是否仍是 `90d10790-bbfa-404b-873b-5bdb3ada3c56`
+  - 检查最终 FFS 是否仍按 `PE32 + UI` 打包
+- 作者兼容 `ReBarDxe0.3`：
+  - 检查是否已使用 `MSVC/Linker 14.39`
+  - 检查最终 FFS 是否按 `PE32 + UI` 打包
+  - 检查 FFS GUID 是否仍是 `90d10790-bbfa-404b-873b-5bdb3ada3c56`
 
 ## 10. 当前已验证环境
 当前机器上已经实际跑通的关键环境如下：
@@ -192,7 +224,7 @@ py -3 NvStrapsReBar\ReBarDxe\package_rebardxe.py RELEASE
 - 仓库目录：`D:\project\edk2\NvStrapsReBar`
 - Python：`3.11.4`
 - `pefile`：`2024.8.26`
-- VS 工具链目录：`D:\VisualStudio\2022\VC\Tools\MSVC\14.36.32532\`
+- VS 工具链目录：`C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.39.33519\`
 - NASM 目录：`C:\Program Files\NASM\`
 
 本文只保留当前有效的构建/打包方式，不记录历史尝试过程。

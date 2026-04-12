@@ -95,28 +95,23 @@ def main():
 
     build_output_dir = os.path.join(EDK2_ROOT, output_directory, f"{buildtype}_{tool_chain_tag}", target_arch)
     rebar_dxe = os.path.join(build_output_dir, f"{name}.efi")
-    rebar_depex = os.path.join(build_output_dir, platform_name, "ReBarDxe", "ReBarDxe", "OUTPUT", f"{name}.depex")
     pe32_sec = os.path.join(build_output_dir, "pe32.sec")
     name_sec = os.path.join(build_output_dir, "name.sec")
-    depex_sec = os.path.join(build_output_dir, "depex.sec")
     ffs_path = os.path.join(build_output_dir, f"{name}.ffs")
 
     require_file(rebar_dxe, f"{name}.efi")
-    require_file(rebar_depex, f"{name}.depex")
 
     print(f"Build output directory: {build_output_dir}")
     print(f"EFI image: {rebar_dxe}")
-    print(f"DEPEX: {rebar_depex}")
     print(f"Module FILE_GUID (INF): {module_guid}")
     print(f"FFS GUID (GenFfs): {FFS_GUID}")
 
     set_nx_compat_flag(rebar_dxe)
-    remove_if_exists(pe32_sec, name_sec, depex_sec, ffs_path)
+    remove_if_exists(pe32_sec, name_sec, ffs_path)
 
     try:
         run(["GenSec", "-o", "pe32.sec", os.path.basename(rebar_dxe), "-S", "EFI_SECTION_PE32"], cwd=build_output_dir)
         run(["GenSec", "-o", "name.sec", "-S", "EFI_SECTION_USER_INTERFACE", "-n", name], cwd=build_output_dir)
-        run(["GenSec", "-o", "depex.sec", rebar_depex, "-S", "EFI_SECTION_DXE_DEPEX"], cwd=build_output_dir)
         run(
             [
                 "GenFfs",
@@ -128,8 +123,6 @@ def main():
                 "pe32.sec",
                 "-i",
                 "name.sec",
-                "-i",
-                "depex.sec",
                 "-t",
                 "EFI_FV_FILETYPE_DRIVER",
                 "--checksum",
@@ -137,7 +130,7 @@ def main():
             cwd=build_output_dir,
         )
     finally:
-        remove_if_exists(pe32_sec, name_sec, depex_sec)
+        remove_if_exists(pe32_sec, name_sec)
 
     print(f"FFS output: {ffs_path}")
 
