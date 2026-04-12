@@ -63,6 +63,7 @@
 - `ReBarDxe/buildffs.py`：总体流程脚本，顺序调用 `build_rebardxe.py` 和 `package_rebardxe.py`，用于一键生成最终 `NvStrapsReBar.ffs`。
 - `ReBarDxe/build_rebardxe.py`：构建步骤脚本。负责按 `TARGET/TARGET_ARCH/TOOL_CHAIN_TAG` 调用 EDK2 `build`，必要时还可同步 `Conf/target.txt`。
 - `ReBarDxe/package_rebardxe.py`：打包步骤脚本。负责从 `ReBar.dsc` / `ReBarDxe.inf` 读取 `OUTPUT_DIRECTORY`、`BASE_NAME` 等构建信息，给 `EFI` 补 `NX_COMPAT`，并把 `PE32 + UI + DXE_DEPEX` 封装成最终 `FFS`；当前 `GenFfs` 使用已验证可工作的 FFS GUID `90d10790-bbfa-404b-873b-5bdb3ada3c56`。
+- `ReBarDxe0.3/buildffs.py`：旧版 `0.3` 排障构建脚本，用于复现历史 `NvStrapsReBar03` 产物；当前已改为命令失败即退出，并在安全补 `NX_COMPAT` 后按 `PE32 + UI` 封装为 `FFS`，用于和作者历史可用样本对齐。
 - `ReBarDxe/ReBar.c`：DXE 主控文件。负责入口初始化、读取配置、设置状态、检测 CMOS clear、挂接 PCI 枚举相关流程，并对每个设备调用 `NvStraps_EnumDevice` / `NvStraps_CheckDevice` / `NvStraps_Setup`；当前还包含 `HostBridgeResourceAllocation->PreprocessController` 多实例 hook，以及 `GPU_ONLY` 模式下的 `RootBridgeIo->Pci.Read` 定向虚拟化 hook/notify。
 - `ReBarDxe/SetupNvStraps.c`：GPU 处理核心。负责识别目标 NVIDIA/Turing GPU、决定是否需要 straps 改写、根据配置计算 BAR 选择、读写 NVIDIA vendor-specific 寄存器、确认生效并可联动主板侧 BAR 大小策略。
 - `ReBarDxe/PciConfig.c`：PCI 配置空间访问与重映射工具层。负责定位设备、查找扩展 capability、读 BAR0、设置 ReBAR size、保存/恢复桥窗口和设备 BAR，供 `ReBar.c` 与 `SetupNvStraps.c` 调用。

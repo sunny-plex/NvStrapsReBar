@@ -29,3 +29,4 @@ build/
 build-*/
 compile_commands.json
 ReBarDxe/__pycache__/
+ReBarDxe0.3/
