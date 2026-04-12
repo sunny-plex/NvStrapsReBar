@@ -28,7 +28,6 @@ SPDX-License-Identifier: MIT
 #include "S3ResumeScript.h"
 #include "NvStrapsConfig.h"
 #include "SetupNvStraps.h"
-#include "CheckSetupVar.h"
 
 #include "ReBar.h"
 
@@ -37,7 +36,7 @@ static unsigned const BUILD_YEAR = 2024u;
 
 // for quirk
 static uint_least16_t const
-    PCI_VENDOR_ID_AMD			 = 0x1002u,
+    PCI_VENDOR_ID_ATI = 0x1002u,
     PCI_DEVICE_Sapphire_RX_5600_XT_Pulse = 0x731Fu;
 
 // 0: disabled
@@ -82,7 +81,7 @@ NvStrapsConfig *config = NULL;
 static inline uint_least8_t highestBitIndex(uint_least32_t val)
 {
     uint_least8_t bitIndex = (uint_least8_t)(sizeof val * BYTE_BITSIZE - 1u);
-    uint_least32_t checkBit = (uint_least32_t)1u  << bitIndex;
+    uint_least32_t checkBit = (uint_least32_t)1u << bitIndex;
 
     while (bitIndex && (val & checkBit) == 0u)
         bitIndex--, checkBit >>= 1u;
@@ -91,6 +90,16 @@ static inline uint_least8_t highestBitIndex(uint_least32_t val)
 }
 
 static inline uint_least8_t min(uint_least8_t val1, uint_least8_t val2)
+{
+    return val1 < val2 ? val1 : val2;
+}
+
+static inline uint_least32_t max32(uint_least32_t val1, uint_least32_t val2)
+{
+    return val1 > val2 ? val1 : val2;
+}
+
+static inline uint_least32_t min32(uint_least32_t val1, uint_least32_t val2)
 {
     return val1 < val2 ? val1 : val2;
 }
@@ -111,16 +120,6 @@ static HostBridgeResourceHook *findHostBridgeResourceHook(IN EFI_PCI_HOST_BRIDGE
             return &hostBridgeResourceHooks[i];
 
     return NULL;
-}
-
-static inline uint_least32_t max32(uint_least32_t val1, uint_least32_t val2)
-{
-    return val1 > val2 ? val1 : val2;
-}
-
-static inline uint_least32_t min32(uint_least32_t val1, uint_least32_t val2)
-{
-    return val1 < val2 ? val1 : val2;
 }
 
 static inline uint_least32_t pciRootBridgeAddressRegister(UINT64 address)
@@ -229,8 +228,8 @@ static bool rootBridgeIoLookupResizableBarOverride(
     OUT UINT64 *virtualCapabilityMask)
 {
     UINT32 pciID = 0u, classCode = 0u, subsystemID = 0u;
-    uint_least16_t capabilityOffset;
     uint_least16_t subsystemVendorID, subsystemDeviceID;
+    uint_least16_t capabilityOffset;
     RootBridgeIoHook *hook = findRootBridgeIoHook(protocol);
 
     if (hook == NULL || config == NULL || nPciBarSizeSelector != TARGET_PCI_BAR_SIZE_GPU_ONLY)
@@ -343,7 +342,7 @@ uint_least32_t getReBarSizeMask(UINTN pciAddress, uint_least16_t capabilityOffse
     uint_least32_t barSizeMask = pciRebarGetPossibleSizes(pciAddress, capabilityOffset, vid, did, barIndex);
 
     /* Sapphire RX 5600 XT Pulse has an invalid cap dword for BAR 0 */
-    if (vid == PCI_VENDOR_ID_AMD && did == PCI_DEVICE_Sapphire_RX_5600_XT_Pulse && barIndex == PCI_BAR_IDX0 && barSizeMask == 0x7000u)
+    if (vid == PCI_VENDOR_ID_ATI && did == PCI_DEVICE_Sapphire_RX_5600_XT_Pulse && barIndex == PCI_BAR_IDX0 && barSizeMask == 0x7000u)
         barSizeMask = 0x3'F000u;
     else
         if (NvStraps_CheckBARSizeListAdjust(pciAddress, vid, did, subsysVenID, subsysDevID, barIndex))
@@ -442,15 +441,13 @@ static void pciHostBridgeResourceAllocationProtocolHook()
     {
         EFI_PCI_HOST_BRIDGE_RESOURCE_ALLOCATION_PROTOCOL *pciResAlloc = NULL;
 
-        status = gBS->OpenProtocol
-	    (
-		handleBuffer[handleIndex],
-		&gEfiPciHostBridgeResourceAllocationProtocolGuid,
-		(VOID **)&pciResAlloc,
-		gImageHandle,
-		NULL,
-		EFI_OPEN_PROTOCOL_GET_PROTOCOL
-	    );
+        status = gBS->OpenProtocol(
+            handleBuffer[handleIndex],
+            &gEfiPciHostBridgeResourceAllocationProtocolGuid,
+            (VOID **)&pciResAlloc,
+            reBarImageHandle,
+            NULL,
+            EFI_OPEN_PROTOCOL_GET_PROTOCOL);
 
         if (EFI_ERROR(status))
         {
@@ -469,7 +466,7 @@ static void pciHostBridgeResourceAllocationProtocolHook()
 
         DEBUG((DEBUG_INFO, "ReBarDXE: Hooking EfiPciHostBridgeResourceAllocationProtocol->PreprocessController\n"));
 
-        hostBridgeResourceHooks[hostBridgeResourceHookCount] = (HostBridgeResourceHook){
+        hostBridgeResourceHooks[hostBridgeResourceHookCount] = (HostBridgeResourceHook) {
             .handle = handleBuffer[handleIndex],
             .protocol = pciResAlloc,
             .originalPreprocessController = pciResAlloc->PreprocessController
@@ -507,7 +504,7 @@ static void pciRootBridgeIoProtocolHook()
             handleBuffer[handleIndex],
             &gEfiPciRootBridgeIoProtocolGuid,
             (VOID **)&rootBridgeIo,
-            gImageHandle,
+            reBarImageHandle,
             NULL,
             EFI_OPEN_PROTOCOL_GET_PROTOCOL);
 
@@ -525,7 +522,7 @@ static void pciRootBridgeIoProtocolHook()
 
         DEBUG((DEBUG_INFO, "ReBarDXE: Hooking EfiPciRootBridgeIoProtocol->Pci.Read\n"));
 
-        rootBridgeIoHooks[rootBridgeIoHookCount] = (RootBridgeIoHook){
+        rootBridgeIoHooks[rootBridgeIoHookCount] = (RootBridgeIoHook) {
             .handle = handleBuffer[handleIndex],
             .protocol = rootBridgeIo,
             .originalRead = rootBridgeIo->Pci.Read
@@ -571,9 +568,8 @@ static void pciInstallProtocolNotifies()
         status = gBS->CreateEvent(EVT_NOTIFY_SIGNAL, TPL_CALLBACK, pciRootBridgeIoProtocolNotify, NULL, &rootBridgeIoNotifyEvent);
         if (EFI_ERROR(status))
             SetEFIError(EFIError_CreateEvent, status);
-        else
-            if (EFI_ERROR((status = gBS->RegisterProtocolNotify(&gEfiPciRootBridgeIoProtocolGuid, rootBridgeIoNotifyEvent, &rootBridgeIoNotifyRegistration))))
-                SetEFIError(EFIError_LoadBridgeProtocol, status);
+        else if (EFI_ERROR((status = gBS->RegisterProtocolNotify(&gEfiPciRootBridgeIoProtocolGuid, rootBridgeIoNotifyEvent, &rootBridgeIoNotifyRegistration))))
+            SetEFIError(EFIError_LoadBridgeProtocol, status);
     }
 
     pciHostBridgeResourceAllocationProtocolHook();
@@ -603,24 +599,17 @@ EFI_STATUS EFIAPI rebarInit(IN EFI_HANDLE imageHandle, IN EFI_SYSTEM_TABLE *syst
 
     if (nPciBarSizeSelector == TARGET_PCI_BAR_SIZE_DISABLED && NvStrapsConfig_IsGpuConfigured(config))
         nPciBarSizeSelector = TARGET_PCI_BAR_SIZE_GPU_STRAPS_ONLY;
-    else
-        if (NvStrapsConfig_IsDriverConfigured(config) && !NvStrapsConfig_IsGpuConfigured(config))
-            SetStatusVar(StatusVar_GPU_Unconfigured);
+    else if (NvStrapsConfig_IsDriverConfigured(config) && !NvStrapsConfig_IsGpuConfigured(config))
+        SetStatusVar(StatusVar_GPU_Unconfigured);
 
     if (nPciBarSizeSelector != TARGET_PCI_BAR_SIZE_DISABLED)
     {
-        DEBUG((DEBUG_INFO, "ReBarDXE: Enabled, maximum BAR size 2^%u MiB\n", nPciBarSizeSelector));
+        DEBUG((DEBUG_INFO, "ReBarDXE: Enabled, maximum BAR size 2^%u MB\n", nPciBarSizeSelector));
 
-	bool isSetupVarChanged = NvStrapsConfig_EnableSetupVarCRC(config) && IsSetupVariableChanged();
-
-        if (isSetupVarChanged || IsCMOSClear())
+        if (IsCMOSClear())
         {
             NvStrapsConfig_Clear(config);
-	    NvStrapsConfig_SetIsDirty(config, true);
-
-	    if (!isSetupVarChanged)
-		SaveNvStrapsConfig(NULL);
-
+            SaveNvStrapsConfig(NULL);
             SetStatusVar(StatusVar_Cleared);
 
             return EFI_SUCCESS;
@@ -628,8 +617,8 @@ EFI_STATUS EFIAPI rebarInit(IN EFI_HANDLE imageHandle, IN EFI_SYSTEM_TABLE *syst
 
         SetStatusVar(StatusVar_Configured);
 
-	S3ResumeScript_Init(NvStrapsConfig_IsGpuConfigured(config));
-		pciInstallProtocolNotifies();
+        S3ResumeScript_Init(NvStrapsConfig_IsGpuConfigured(config));
+        pciInstallProtocolNotifies();
     }
     else
         SetStatusVar(StatusVar_Unconfigured);
